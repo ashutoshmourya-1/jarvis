@@ -1,0 +1,125 @@
+import { ImapFlow } from "imapflow";
+import { simpleParser } from "mailparser";
+import { env } from "@config/env";
+import { isEmailProcessed } from "@db/email_repo";
+import { FetchedEmailSchema } from "@schema/email";
+import { logger } from "@lib/logger";
+import { InferZodType } from "@lib/infer_zod_schema";
+
+export async function fetchNewUnreadEmails(): Promise<
+  InferZodType<typeof FetchedEmailSchema>[]
+> {
+  const client = new ImapFlow({
+    host: env.IMAP_HOST,
+    port: env.IMAP_PORT,
+    secure: true,
+    auth: {
+      user: env.IMAP_USER,
+      pass: env.IMAP_PASS,
+    },
+    logger: false,
+  });
+
+  const results: InferZodType<typeof FetchedEmailSchema>[] = [];
+
+  await client.connect();
+
+  try {
+    const lock = await client.getMailboxLock("INBOX");
+
+    try {
+      const uid_validity =
+        typeof client.mailbox === "object" && client.mailbox
+          ? String(client.mailbox.uidValidity)
+          : "0";
+
+      const unread_uids = await client.search({ seen: false }, { uid: true });
+      if (!unread_uids || unread_uids.length === 0) {
+        return [];
+      }
+
+      const recent_uids = unread_uids.slice(-env.MAX_EMAILS_PER_RUN);
+      logger.debug(
+        `Found ${unread_uids.length} unread; checking latest ${recent_uids.length}`,
+      );
+
+      const uids_to_download: number[] = [];
+
+      for await (const msg of client.fetch(
+        recent_uids,
+        { uid: true, envelope: true },
+        { uid: true },
+      )) {
+        const messageId =
+          msg.envelope?.messageId?.trim() ||
+          `${env.IMAP_HOST}:${uid_validity}:${msg.uid}`;
+
+        if (!isEmailProcessed(messageId)) {
+          uids_to_download.push(msg.uid);
+        }
+      }
+
+      if (uids_to_download.length === 0) {
+        return [];
+      }
+
+      logger.debug(
+        `Downloading full body for ${uids_to_download.length} unseen email(s)`,
+      );
+
+      const raw_messages: Array<{
+        uid: number;
+        source: Buffer;
+        fallbackId: string;
+      }> = [];
+
+      for await (const msg of client.fetch(
+        uids_to_download,
+        { uid: true, envelope: true, source: true },
+        { uid: true },
+      )) {
+        if (!msg.source) continue;
+
+        const fallbackId =
+          msg.envelope?.messageId?.trim() ||
+          `${env.IMAP_HOST}:${uid_validity}:${msg.uid}`;
+
+        raw_messages.push({
+          uid: msg.uid,
+          source: msg.source,
+          fallbackId,
+        });
+      }
+
+      for (const item of raw_messages) {
+        const parsed = await simpleParser(item.source);
+        const emailId = parsed.messageId?.trim() || item.fallbackId;
+
+        const firstRef = Array.isArray(parsed.references)
+          ? parsed.references[0]
+          : parsed.references;
+        const threadId = firstRef || parsed.inReplyTo || emailId;
+
+        const validated = FetchedEmailSchema.parse({
+          uid: item.uid,
+          emailId,
+          threadId,
+          sender: parsed.from?.text || "Unknown Sender",
+          subject: parsed.subject || "(No Subject)",
+          receivedAt: (parsed.date ?? new Date()).toISOString(),
+          textBody: parsed.text || "",
+          htmlBody: typeof parsed.html === "string" ? parsed.html : null,
+          attachmentCount: parsed.attachments.length,
+        });
+
+        results.push(validated);
+      }
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+
+  return results;
+}

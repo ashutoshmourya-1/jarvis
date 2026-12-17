@@ -13,7 +13,9 @@
       "@schema/*": ["./src/schema/*"],
       "@lib/*": ["./src/lib/*"],
       "@db/*": ["./src/db/*"],
-      "@service/*": ["./src/service/*"]
+      "@service/*": ["./src/service/*"],
+      "@llm/*": ["./src/llm/*"],
+      "@type/*": ["./src/types/*"]
     }
   },
   "include": ["src/**/*"]

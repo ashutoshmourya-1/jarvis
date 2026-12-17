@@ -3,9 +3,10 @@ import { runMigrations } from "./db/schema";
 import { countProcessedEmails, saveFetchedEmail } from "@db/email_repo";
 import { fetchNewUnreadEmails } from "@service/imap";
 import { logger } from "@lib/logger";
+import { clean_email } from "@lib/email_cleaner";
 
 async function main(): Promise<void> {
-  logger.info("Starting Email Agent (Step 1: Connector + Deduplication)...");
+  logger.info("Starting Jarvis Email Agent...");
   runMigrations();
 
   const newEmails = await fetchNewUnreadEmails();
@@ -19,22 +20,29 @@ async function main(): Promise<void> {
 
   logger.info(`Fetched ${newEmails.length} new email(s):`);
 
-  for (const email of newEmails) {
+  for (const rawEmail of newEmails) {
+    const email = clean_email(rawEmail);
+
     console.log("--------------------------------------------------");
     console.log(`From:        ${email.sender}`);
     console.log(`Subject:     ${email.subject}`);
-    console.log(`Email ID:    ${email.emailId}`);
-    console.log(`Attachments: ${email.attachmentCount}`);
+    console.log(`Attachments: ${email.attachment_count}`);
     console.log(
-      `Preview:     ${email.textBody.replace(/\s+/g, " ").slice(0, 100)}...`,
+      `Size:        ${email.original_char_count} -> ${email.cleaned_char_count} chars (${email.saved_percent}% saved${email.was_truncated ? ", truncated" : ""})`,
+    );
+    if (email.unsubscribe_url) {
+      console.log(`Unsubscribe: ${email.unsubscribe_url}`);
+    }
+    console.log(
+      `Clean Body:\n${email.clean_body.slice(0, 300)}${email.clean_body.length > 300 ? "..." : ""}`,
     );
 
     saveFetchedEmail({
-      emailId: email.emailId,
-      threadId: email.threadId,
+      email_id: email.email_id,
+      thread_id: email.thread_id,
       sender: email.sender,
       subject: email.subject,
-      receivedAt: email.receivedAt,
+      received_at: email.received_at,
       status: "fetched",
     });
   }

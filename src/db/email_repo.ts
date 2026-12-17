@@ -24,7 +24,7 @@ export function saveFetchedEmail(
       INSERT OR IGNORE INTO processed_emails (
         email_id, thread_id, sender, subject, status, received_at
       ) VALUES (
-        @emailId, @threadId, @sender, @subject, @status, @receivedAt
+        @email_id, @thread_id, @sender, @subject, @status, @received_at
       )
     `,
     )

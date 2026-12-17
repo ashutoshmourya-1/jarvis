@@ -11,7 +11,8 @@
     "paths": {
       "@config/*": ["./src/config/*"],
       "@schema/*": ["./src/schema/*"],
-      "@lib/*": ["./src/lib/*"]
+      "@lib/*": ["./src/lib/*"],
+      "@db/*": ["./src/db/*"]
     }
   },
   "include": ["src/**/*"]

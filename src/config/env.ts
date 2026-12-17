@@ -1,5 +1,6 @@
 import { EnvSchema } from "@schema/environment_variable";
 import z from "zod";
+import "dotenv/config";
 
 const parsed = EnvSchema.safeParse(process.env);
 

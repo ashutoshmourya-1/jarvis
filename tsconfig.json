@@ -12,7 +12,8 @@
       "@config/*": ["./src/config/*"],
       "@schema/*": ["./src/schema/*"],
       "@lib/*": ["./src/lib/*"],
-      "@db/*": ["./src/db/*"]
+      "@db/*": ["./src/db/*"],
+      "@service/*": ["./src/service/*"]
     }
   },
   "include": ["src/**/*"]

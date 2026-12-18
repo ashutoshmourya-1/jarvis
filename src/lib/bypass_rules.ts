@@ -3,7 +3,6 @@ import { CleanedEmailSchema } from "@schema/email";
 import { BypassDecisionSchema } from "@schema/rules";
 import { InferZodType } from "@lib/infer_zod_schema";
 
-
 function escape_regex(input_text: string): string {
   return input_text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -17,7 +16,10 @@ export function extract_sender_email(sender_text: string): string {
 export function extract_sender_domain(sender_email: string): string {
   const at_index = sender_email.lastIndexOf("@");
   if (at_index === -1) return "";
-  return sender_email.slice(at_index + 1).trim().toLowerCase();
+  return sender_email
+    .slice(at_index + 1)
+    .trim()
+    .toLowerCase();
 }
 
 function find_matching_keyword(
@@ -70,7 +72,7 @@ export function evaluate_bypass_rules(
       matched_value: matched_vip_domain,
       forced_priority: "urgent",
       bypass_noise_filter: true,
-      skip_ai_triage: true,
+      skip_ai_triage: false,
       needs_reply_possible: true,
     });
   }
@@ -104,7 +106,7 @@ export function evaluate_bypass_rules(
       matched_value: matched_urgent,
       forced_priority: "urgent",
       bypass_noise_filter: true,
-      skip_ai_triage: true,
+      skip_ai_triage: false,
       needs_reply_possible: true,
     });
   }

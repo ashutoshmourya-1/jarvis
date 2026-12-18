@@ -8,6 +8,7 @@ import { sendUrgentAlert } from "@service/notifier";
 import { logger } from "@lib/logger";
 import { TriageResultSchema } from "@schema/triage";
 import { BypassDecisionSchema } from "@schema/rules";
+import { CleanedEmailSchema } from "@schema/email";
 import { InferZodType } from "@lib/infer_zod_schema";
 import { clean_email } from "@lib/email_cleaner";
 import { evaluate_bypass_rules } from "@lib/bypass_rules";
@@ -15,40 +16,59 @@ import { evaluate_email_security } from "@lib/security_guard";
 
 type Triage = InferZodType<typeof TriageResultSchema>;
 type Bypass = InferZodType<typeof BypassDecisionSchema>;
+type CleanEmail = InferZodType<typeof CleanedEmailSchema>;
 
 const VIP_RULES = new Set<Bypass["rule_type"]>(["vip_sender", "vip_domain"]);
+const REPLY_HINT =
+  /\?|\b(please|kindly|reply|respond|confirm|approve|let me know)\b/i;
 
-// Deterministic rule matched -> build the triage result ourselves (AI skipped).
-function triageFromRule(rule: Bypass): Triage {
+function snippet(body: string, max = 200): string {
+  const flat = body.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max).trimEnd()}…` : flat;
+}
+
+function triageFromRule(rule: Bypass, email: CleanEmail): Triage {
   const matched = rule.matched_value ?? "";
 
   switch (rule.rule_type) {
     case "noise_sender":
       return TriageResultSchema.parse({
         is_noise: true,
-        priority: rule.forced_priority ?? "low",
+        priority: "low",
         category: "promo",
         needs_reply: false,
-        summary: `Known noise sender (${matched}); AI skipped.`,
+        summary: `Known noise sender (${matched}).`,
       });
 
     case "otp_alert":
       return TriageResultSchema.parse({
         is_noise: false,
-        priority: rule.forced_priority ?? "urgent",
+        priority: "urgent",
         category: "security",
         needs_reply: false,
-        summary: `OTP / verification keyword matched (${matched}); AI skipped.`,
+        summary: "Verification email received. Please check your inbox for your password reset link or OTP.",
+      });
+
+    case "vip_sender":
+    case "vip_domain":
+      return TriageResultSchema.parse({
+        is_noise: false,
+        priority: "urgent",
+        category: "other",
+        needs_reply: true,
+        summary: `${snippet(email.clean_body)}`.slice(0, 300),
       });
 
     default:
-      // vip_sender | vip_domain | urgent_keyword
       return TriageResultSchema.parse({
         is_noise: false,
-        priority: rule.forced_priority ?? "urgent",
+        priority: "urgent",
         category: "other",
-        needs_reply: rule.needs_reply_possible,
-        summary: `Rule matched: ${rule.rule_type} (${matched}); AI skipped.`,
+        needs_reply: REPLY_HINT.test(email.clean_body),
+        summary: `Matched "${matched}": ${snippet(email.clean_body)}`.slice(
+          0,
+          300,
+        ),
       });
   }
 }
@@ -70,13 +90,12 @@ async function main(): Promise<void> {
 
   for (const raw_email of emails) {
     try {
-      // 1. Clean (HTML -> markdown, strip reply chain, cap length)
       const email = clean_email(raw_email);
+      console.log(email)
       logger.debug(
         `Cleaned "${email.subject}": ${email.original_char_count} -> ${email.cleaned_char_count} chars (${email.saved_percent}% saved)`,
       );
 
-      // 2. Security + deterministic rules (both run before any LLM call)
       const security = evaluate_email_security(email);
       const bypass = evaluate_bypass_rules(email);
       const is_vip = VIP_RULES.has(bypass.rule_type);
@@ -87,34 +106,40 @@ async function main(): Promise<void> {
         );
       }
 
-      // 3. Triage: rule result or AI
       let triage: Triage;
       let provider: string;
 
       if (bypass.skip_ai_triage) {
-        triage = triageFromRule(bypass);
+        triage = triageFromRule(bypass, email);
         provider = `rule:${bypass.rule_type}`;
       } else {
         const out = await triageEmail({
           safeInput: security.safe_llm_input,
           suspicious: security.is_suspicious,
         });
-        if (!out) {
-          // Not saved on purpose -> retried on the next run
+
+        if (out) {
+          triage = out.result;
+          provider = out.provider;
+
+          if (bypass.matched && bypass.forced_priority === "urgent") {
+            triage = { ...triage, priority: "urgent", is_noise: false };
+            provider = `${out.provider}+rule:${bypass.rule_type}`;
+          }
+        } else if (bypass.matched) {
+          triage = triageFromRule(bypass, email);
+          provider = `rule:${bypass.rule_type}(ai-down)`;
+        } else {
           logger.warn(
             `Triage unavailable for ${email.email_id}; will retry next run`,
           );
           continue;
         }
-        triage = out.result;
-        provider = out.provider;
       }
 
-      // Noise is only archived if no rule/VIP bypass and nothing looks suspicious
       const is_noise =
         triage.is_noise && !bypass.bypass_noise_filter && !security.is_suspicious;
 
-      // 4. Alert first, so a failed alert leaves the email untouched for retry
       const should_alert = triage.priority === "urgent";
       let alerted = false;
 
@@ -138,7 +163,6 @@ async function main(): Promise<void> {
         }
       }
 
-      // 5. Queue labels + DB save (applied after the loop)
       labelJobs.push({
         uid: email.uid,
         labels: deriveLabels(triage, {

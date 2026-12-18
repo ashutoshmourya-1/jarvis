@@ -3,14 +3,17 @@ import { geminiProvider } from "./providers/gemini";
 import { groqProvider } from "./providers/groq";
 import { openRouterProvider } from "./providers/openrouter";
 import { LLMProvider, LLMRequest, RateLimitError } from "@type/llm";
+import { sarvamProvider } from "./providers/servam";
 
 export const CLASSIFY_CHAIN: LLMProvider[] = [
   groqProvider,
+  sarvamProvider,
   geminiProvider,
   openRouterProvider,
 ];
 export const DRAFT_CHAIN: LLMProvider[] = [
   geminiProvider,
+  sarvamProvider,
   openRouterProvider,
   groqProvider,
 ];

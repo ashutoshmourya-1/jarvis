@@ -6,8 +6,8 @@ import { InferZodType } from "@lib/infer_zod_schema";
 
 export type LabelJob = {
   uid: number;
-  labels: string[]; // e.g. ["Urgent", "Finance"]
-  archive: boolean; // noise -> inbox se hata + read mark
+  labels: string[];
+  archive: boolean;
 };
 
 export function deriveLabels(

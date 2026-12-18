@@ -24,7 +24,7 @@ export async function sendUrgentAlert(input: {
       ? "⚠️ <b>[SUSPICIOUS]</b> " + esc(input.suspiciousReasons.join(", "))
       : "",
     input.vipReason
-      ? `⭐ <b>VIP:</b> ${esc(input.vipReason)}`
+      ? `${esc(input.vipReason)}`
       : "🚨 <b>URGENT</b>",
     `<b>From:</b> ${esc(input.sender)}`,
     `<b>Subject:</b> ${esc(input.subject)}`,

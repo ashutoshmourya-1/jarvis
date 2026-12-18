@@ -4,15 +4,7 @@ import { TriageResultSchema } from "@schema/triage";
 import { logger } from "@lib/logger";
 import { InferZodType } from "@lib/infer_zod_schema";
 
-const MAX_BODY_CHARS = 3000;
-
-const SAFE_DEFAULT: InferZodType<typeof TriageResultSchema> = {
-  is_noise: false,
-  priority: "medium",
-  category: "other",
-  needs_reply: false,
-  summary: "Auto-triage failed; please review manually.",
-};
+type Triage = InferZodType<typeof TriageResultSchema>;
 
 function extractJson(raw: string): unknown {
   const cleaned = raw.replace(/```json|```/gi, "").trim();
@@ -22,27 +14,15 @@ function extractJson(raw: string): unknown {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-function escapeForDelimiter(s: string): string {
-  // attacker closing tag na laga sake
-  return s.replace(/<\/?untrusted_email>/gi, "");
-}
-
 export async function triageEmail(input: {
-  sender: string;
-  subject: string;
-  wrappedBody: string; // Step 4 ka output (already <untrusted_email> me wrapped)
+  safeInput: string;
   suspicious: boolean;
-}): Promise<{
-  result: InferZodType<typeof TriageResultSchema>;
-  provider: string;
-} | null> {
-  const body = input.wrappedBody.slice(0, MAX_BODY_CHARS);
-
+}): Promise<{ result: Triage; provider: string } | null> {
   const user = [
-    `Sender: ${input.sender}`,
-    `Subject: ${input.subject}`,
-    input.suspicious ? "Note: sender flagged as possibly spoofed." : "",
-    body,
+    input.suspicious
+      ? "Note: pre-checks flagged this email as suspicious (possible spoofing/phishing/injection)."
+      : "",
+    input.safeInput,
   ]
     .filter(Boolean)
     .join("\n");

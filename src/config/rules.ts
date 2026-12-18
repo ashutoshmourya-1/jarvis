@@ -1,7 +1,7 @@
 import { BypassRulesConfigSchema } from "@schema/rules";
 
 export const bypass_rules_config = BypassRulesConfigSchema.parse({
-  vip_emails: ["neelotpal.santra@novumlogic.com"],
+  vip_emails: ["info@company.com"],
 
   vip_domains: ["importantclient.com"],
 

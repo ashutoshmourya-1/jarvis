@@ -70,7 +70,7 @@ export async function fetchNewUnreadEmails(): Promise<
       const raw_messages: Array<{
         uid: number;
         source: Buffer;
-        fallbackId: string;
+        fallback_id: string;
       }> = [];
 
       for await (const msg of client.fetch(
@@ -80,36 +80,36 @@ export async function fetchNewUnreadEmails(): Promise<
       )) {
         if (!msg.source) continue;
 
-        const fallbackId =
+        const fallback_id =
           msg.envelope?.messageId?.trim() ||
           `${env.IMAP_HOST}:${uid_validity}:${msg.uid}`;
 
         raw_messages.push({
           uid: msg.uid,
           source: msg.source,
-          fallbackId,
+          fallback_id,
         });
       }
 
       for (const item of raw_messages) {
         const parsed = await simpleParser(item.source);
-        const emailId = parsed.messageId?.trim() || item.fallbackId;
+        const email_id = parsed.messageId?.trim() || item.fallback_id;
 
-        const firstRef = Array.isArray(parsed.references)
+        const first_ref = Array.isArray(parsed.references)
           ? parsed.references[0]
           : parsed.references;
-        const threadId = firstRef || parsed.inReplyTo || emailId;
+        const threadId = first_ref || parsed.inReplyTo || email_id;
 
         const validated = FetchedEmailSchema.parse({
           uid: item.uid,
-          emailId,
-          threadId,
+          email_id: email_id,
+          thread_id: threadId,
           sender: parsed.from?.text || "Unknown Sender",
           subject: parsed.subject || "(No Subject)",
-          receivedAt: (parsed.date ?? new Date()).toISOString(),
-          textBody: parsed.text || "",
-          htmlBody: typeof parsed.html === "string" ? parsed.html : null,
-          attachmentCount: parsed.attachments.length,
+          received_at: (parsed.date ?? new Date()).toISOString(),
+          text_body: parsed.text || "",
+          html_body: typeof parsed.html === "string" ? parsed.html : null,
+          attachment_count: parsed.attachments.length,
         });
 
         results.push(validated);

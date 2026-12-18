@@ -4,6 +4,7 @@ import { countProcessedEmails, saveFetchedEmail } from "@db/email_repo";
 import { fetchNewUnreadEmails } from "@service/imap";
 import { logger } from "@lib/logger";
 import { clean_email } from "@lib/email_cleaner";
+import { evaluate_bypass_rules } from "@lib/bypass_rules";
 
 async function main(): Promise<void> {
   logger.info("Starting Jarvis Email Agent...");
@@ -20,8 +21,8 @@ async function main(): Promise<void> {
 
   logger.info(`Fetched ${newEmails.length} new email(s):`);
 
-  for (const rawEmail of newEmails) {
-    const email = clean_email(rawEmail);
+  for (const raw_email of newEmails) {
+    const email = clean_email(raw_email);
 
     console.log("--------------------------------------------------");
     console.log(`From:        ${email.sender}`);
@@ -45,6 +46,17 @@ async function main(): Promise<void> {
       received_at: email.received_at,
       status: "fetched",
     });
+    const cleaned_email = clean_email(raw_email);
+    const bypass_decision = evaluate_bypass_rules(cleaned_email);
+
+    console.log(
+      `Bypass Rule: ${bypass_decision.rule_type}` +
+        (bypass_decision.matched_value
+          ? ` ("${bypass_decision.matched_value}")`
+          : "") +
+        ` | Priority: ${bypass_decision.forced_priority ?? "ai_decide"}` +
+        ` | Skip AI Triage: ${bypass_decision.skip_ai_triage}`,
+    );
   }
 
   console.log("--------------------------------------------------");

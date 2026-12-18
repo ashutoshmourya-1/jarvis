@@ -4,6 +4,8 @@ import { countProcessedEmails, saveFetchedEmail } from "@db/email_repo";
 import { fetchNewUnreadEmails } from "@service/imap";
 import { logger } from "@lib/logger";
 import { clean_email } from "@lib/email_cleaner";
+import { evaluate_bypass_rules } from "@lib/bypass_rules";
+import { evaluate_email_security } from "@lib/security_guard";
 
 async function main(): Promise<void> {
   logger.info("Starting Jarvis Email Agent...");
@@ -20,8 +22,8 @@ async function main(): Promise<void> {
 
   logger.info(`Fetched ${newEmails.length} new email(s):`);
 
-  for (const rawEmail of newEmails) {
-    const email = clean_email(rawEmail);
+  for (const raw_email of newEmails) {
+    const email = clean_email(raw_email);
 
     console.log("--------------------------------------------------");
     console.log(`From:        ${email.sender}`);
@@ -45,6 +47,19 @@ async function main(): Promise<void> {
       received_at: email.received_at,
       status: "fetched",
     });
+    const cleaned_email = clean_email(raw_email);
+    const security_check = evaluate_email_security(cleaned_email);
+
+    if (security_check.is_suspicious) {
+      console.log(
+        `[⚠️ SUSPICIOUS | Risk: ${security_check.risk_level.toUpperCase()}]`,
+      );
+      for (const reason of security_check.risk_reasons) {
+        console.log(`  - ${reason}`);
+      }
+    } else {
+      console.log("Security:    Clean (low risk)");
+    }
   }
 
   console.log("--------------------------------------------------");

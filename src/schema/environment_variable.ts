@@ -15,9 +15,9 @@ export const EnvSchema = z.object({
   GROQ_MODEL: z.string().default("llama-3.1-8b-instant"),
   GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
   OPENROUTER_MODEL: z.string().default("nvidia/nemotron-3.5-lightning:free"),
-  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   SARVAM_API_KEY: z.string().optional(),
-  SARVAM_MODEL: z.string().default("sarvam-105b"),
+  SARVAM_MODEL: z.string().default("sarvam-105b-conversations"),
 
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),

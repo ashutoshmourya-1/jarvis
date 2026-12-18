@@ -1,6 +1,11 @@
 import { closeDB } from "@db/client";
 import { runMigrations } from "./db/schema";
-import { countProcessedEmails, saveTriagedEmail } from "@db/email_repo";
+import {
+  countProcessedEmails,
+  deleteProcessedEmail,
+  makeShortId,
+  saveTriagedEmail,
+} from "@db/email_repo";
 import { fetchNewUnreadEmails } from "@service/imap";
 import { triageEmail } from "@service/triage";
 import { applyLabels, deriveLabels, LabelJob } from "@service/labeler";
@@ -21,6 +26,40 @@ type CleanEmail = InferZodType<typeof CleanedEmailSchema>;
 const VIP_RULES = new Set<Bypass["rule_type"]>(["vip_sender", "vip_domain"]);
 const REPLY_HINT =
   /\?|\b(please|kindly|reply|respond|confirm|approve|let me know)\b/i;
+
+const POLL_INTERVAL_MS =
+  Math.max(10, Number(process.env.POLL_INTERVAL_SECONDS) || 60) * 1000;
+const RUN_ONCE = process.argv.includes("--once");
+
+let is_shutting_down = false;
+let sleep_timer: NodeJS.Timeout | null = null;
+let wake_sleep: (() => void) | null = null;
+
+function sleep_interruptible(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    wake_sleep = () => {
+      if (sleep_timer) clearTimeout(sleep_timer);
+      sleep_timer = null;
+      wake_sleep = null;
+      resolve();
+    };
+    sleep_timer = setTimeout(() => {
+      sleep_timer = null;
+      wake_sleep = null;
+      resolve();
+    }, ms);
+  });
+}
+
+function handle_shutdown(signal: string): void {
+  if (is_shutting_down) return;
+  is_shutting_down = true;
+  logger.info(`Received ${signal}. Stopping Jarvis cleanly...`);
+  wake_sleep?.();
+}
+
+process.on("SIGINT", () => handle_shutdown("SIGINT"));
+process.on("SIGTERM", () => handle_shutdown("SIGTERM"));
 
 function snippet(body: string, max = 200): string {
   const flat = body.replace(/\s+/g, " ").trim();
@@ -46,7 +85,8 @@ function triageFromRule(rule: Bypass, email: CleanEmail): Triage {
         priority: "urgent",
         category: "security",
         needs_reply: false,
-        summary: "Verification email received. Please check your inbox for your password reset link or OTP.",
+        summary:
+          "Verification email received. Please check your inbox for your password reset link or OTP.",
       });
 
     case "vip_sender":
@@ -65,21 +105,15 @@ function triageFromRule(rule: Bypass, email: CleanEmail): Triage {
         priority: "urgent",
         category: "other",
         needs_reply: REPLY_HINT.test(email.clean_body),
-        summary: `Matched "${matched}": ${snippet(email.clean_body)}`.slice(
-          0,
-          300,
-        ),
+        summary: `"${matched}": ${snippet(email.clean_body)}`.slice(0, 300),
       });
   }
 }
 
-async function main(): Promise<void> {
-  logger.info("Starting Jarvis Email Agent...");
-  runMigrations();
-
+async function runOnce(): Promise<void> {
   const emails = await fetchNewUnreadEmails();
   if (emails.length === 0) {
-    logger.info(`0 new emails. (Tracked: ${countProcessedEmails()})`);
+    logger.debug(`0 new emails. (Tracked: ${countProcessedEmails()})`);
     return;
   }
 
@@ -91,7 +125,6 @@ async function main(): Promise<void> {
   for (const raw_email of emails) {
     try {
       const email = clean_email(raw_email);
-      console.log(email)
       logger.debug(
         `Cleaned "${email.subject}": ${email.original_char_count} -> ${email.cleaned_char_count} chars (${email.saved_percent}% saved)`,
       );
@@ -138,13 +171,29 @@ async function main(): Promise<void> {
       }
 
       const is_noise =
-        triage.is_noise && !bypass.bypass_noise_filter && !security.is_suspicious;
+        triage.is_noise &&
+        !bypass.bypass_noise_filter &&
+        !security.is_suspicious;
 
       const should_alert = triage.priority === "urgent";
       let alerted = false;
-
+      const shortId = makeShortId(email.email_id);
       if (should_alert) {
+        saveTriagedEmail({
+          emailId: email.email_id,
+          shortId,
+          threadId: email.thread_id,
+          sender: email.sender,
+          subject: email.subject,
+          receivedAt: email.received_at,
+          status: "alerted",
+          triage,
+          provider,
+          cleanBody: email.clean_body,
+        });
+
         alerted = await sendUrgentAlert({
+          shortId,
           sender: email.sender,
           subject: email.subject,
           triage,
@@ -156,6 +205,7 @@ async function main(): Promise<void> {
         });
 
         if (!alerted) {
+          deleteProcessedEmail(email.email_id);
           logger.warn(
             `Alert failed for ${email.email_id}; will retry next run`,
           );
@@ -172,18 +222,22 @@ async function main(): Promise<void> {
         archive: is_noise,
       });
 
-      toSave.push(() =>
-        saveTriagedEmail({
-          emailId: email.email_id,
-          threadId: email.thread_id,
-          sender: email.sender,
-          subject: email.subject,
-          receivedAt: email.received_at,
-          status: alerted ? "alerted" : is_noise ? "noise" : "triaged",
-          triage,
-          provider,
-        }),
-      );
+      if (!should_alert) {
+        toSave.push(() =>
+          saveTriagedEmail({
+            emailId: email.email_id,
+            shortId,
+            threadId: email.thread_id,
+            sender: email.sender,
+            subject: email.subject,
+            receivedAt: email.received_at,
+            status: is_noise ? "noise" : "triaged",
+            triage,
+            provider,
+            cleanBody: email.clean_body,
+          }),
+        );
+      }
 
       logger.info(
         `[${provider}] ${triage.priority.toUpperCase()} | noise=${is_noise} | risk=${security.risk_level} | ${email.subject}`,
@@ -199,12 +253,39 @@ async function main(): Promise<void> {
   await applyLabels(labelJobs);
   toSave.forEach((fn) => fn());
 
-  logger.info(`Done. Total tracked in DB: ${countProcessedEmails()}`);
+  logger.info(`Cycle done. Total tracked in DB: ${countProcessedEmails()}`);
+}
+
+async function main(): Promise<void> {
+  logger.info(
+    RUN_ONCE
+      ? "Starting Jarvis Email Agent (single-run mode)..."
+      : `Starting Jarvis Email Agent (continuous mode, polling every ${POLL_INTERVAL_MS / 1000}s)...`,
+  );
+
+  runMigrations();
+
+  while (!is_shutting_down) {
+    try {
+      await runOnce();
+    } catch (err) {
+      logger.error(
+        "Cycle failed (will retry next interval):",
+        err instanceof Error ? err.message : err,
+      );
+    }
+
+    if (RUN_ONCE || is_shutting_down) break;
+    await sleep_interruptible(POLL_INTERVAL_MS);
+  }
 }
 
 main()
   .catch((err) => {
-    logger.error("Agent failed:", err);
+    logger.error("Fatal agent error:", err);
     process.exitCode = 1;
   })
-  .finally(() => closeDB());
+  .finally(() => {
+    closeDB();
+    logger.info("Database closed. Bye!");
+  });

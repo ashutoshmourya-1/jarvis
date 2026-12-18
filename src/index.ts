@@ -50,6 +50,12 @@ async function main(): Promise<void> {
           wrappedBody: guard.wrapped,
           suspicious: guard.suspicious,
         });
+        if (!out) {
+          logger.warn(
+            `Triage unavailable for ${email.emailId}; will retry next run`,
+          );
+          continue;
+        }
         triage = out.result;
         provider = out.provider;
       }

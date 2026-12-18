@@ -32,7 +32,10 @@ export async function triageEmail(input: {
   subject: string;
   wrappedBody: string; // Step 4 ka output (already <untrusted_email> me wrapped)
   suspicious: boolean;
-}): Promise<{ result: InferZodType<typeof TriageResultSchema>; provider: string }> {
+}): Promise<{
+  result: InferZodType<typeof TriageResultSchema>;
+  provider: string;
+} | null> {
   const body = input.wrappedBody.slice(0, MAX_BODY_CHARS);
 
   const user = [
@@ -55,12 +58,17 @@ export async function triageEmail(input: {
       const parsed = TriageResultSchema.safeParse(extractJson(text));
       if (parsed.success) return { result: parsed.data, provider };
 
-      logger.warn(`Triage schema mismatch (attempt ${attempt})`, parsed.error.message);
+      logger.warn(
+        `Triage schema mismatch (attempt ${attempt})`,
+        parsed.error.message,
+      );
     } catch (err) {
-      logger.warn(`Triage attempt ${attempt} failed`, err instanceof Error ? err.message : err);
+      logger.warn(
+        `Triage attempt ${attempt} failed`,
+        err instanceof Error ? err.message : err,
+      );
     }
   }
 
-  // kabhi bhi fail pe noise mark nahi karna
-  return { result: SAFE_DEFAULT, provider: "fallback-default" };
+  return null;
 }

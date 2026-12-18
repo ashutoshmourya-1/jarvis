@@ -4,8 +4,16 @@ import { groqProvider } from "./providers/groq";
 import { openRouterProvider } from "./providers/openrouter";
 import { LLMProvider, LLMRequest, RateLimitError } from "@type/llm";
 
-export const CLASSIFY_CHAIN: LLMProvider[] = [groqProvider, geminiProvider, openRouterProvider];
-export const DRAFT_CHAIN: LLMProvider[] = [geminiProvider, openRouterProvider, groqProvider];
+export const CLASSIFY_CHAIN: LLMProvider[] = [
+  groqProvider,
+  geminiProvider,
+  openRouterProvider,
+];
+export const DRAFT_CHAIN: LLMProvider[] = [
+  geminiProvider,
+  openRouterProvider,
+  groqProvider,
+];
 
 const cooldownUntil = new Map<string, number>();
 
@@ -26,9 +34,11 @@ export async function routeLLM(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       errors.push(`${p.name}: ${msg}`);
-      if (err instanceof RateLimitError) {
-        cooldownUntil.set(p.name, Date.now() + 60_000);
-      }
+      const ms =
+        err instanceof RateLimitError || (err as Error)?.name === "TimeoutError"
+          ? 30_000
+          : 5 * 60_000;
+      cooldownUntil.set(p.name, Date.now() + ms);
       logger.warn(`LLM provider ${p.name} failed, trying next`, msg);
     }
   }

@@ -12,10 +12,10 @@ export const EnvSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default("llama-3.1-8b-instant"),
-  GEMINI_MODEL: z.string().default("gemini-2.0-flash"),
+  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
   OPENROUTER_MODEL: z
     .string()
-    .default("meta-llama/llama-3.3-70b-instruct:free"),
+    .default("nvidia/nemotron-3.5-lightning:free"),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
   TELEGRAM_CHAT_ID: z.string().optional(),

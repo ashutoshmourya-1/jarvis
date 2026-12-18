@@ -1,18 +1,10 @@
 import { BypassRulesConfigSchema } from "@schema/rules";
 
 export const bypass_rules_config = BypassRulesConfigSchema.parse({
-  // Exact email addresses that must NEVER be filtered as noise
-  vip_emails: [
-    "boss@company.com",
-    "founder@company.com",
-  ],
+  vip_emails: ["info@company.com"],
 
-  // Entire company/client domains treated as VIP
-  vip_domains: [
-    "importantclient.com",
-  ],
+  vip_domains: ["importantclient.com"],
 
-  // Whole-word / phrase matches in Subject or Body that force an urgent flag
   urgent_keywords: [
     "server down",
     "production error",
@@ -23,7 +15,6 @@ export const bypass_rules_config = BypassRulesConfigSchema.parse({
     "security alert",
   ],
 
-  // Time-sensitive login codes (skip AI drafting & noise queue)
   otp_keywords: [
     "otp",
     "one-time password",
@@ -31,11 +22,10 @@ export const bypass_rules_config = BypassRulesConfigSchema.parse({
     "verification code",
     "2fa code",
     "security code",
+    "reset your password",
+    "forget password",
+    "password",
   ],
 
-  // Senders or substrings to auto-skip with 0 AI tokens
-  noise_senders: [
-    "promotions@",
-    "marketing-blast@",
-  ],
+  noise_senders: ["promotions@", "marketing-blast@"],
 });

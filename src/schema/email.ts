@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const EmailStatusSchema = z.enum([
   "fetched",
+  "triaged",
   "noise",
   "alerted",
   "digest_queued",

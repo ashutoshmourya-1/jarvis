@@ -22,4 +22,21 @@ export function runMigrations(): void {
     CREATE INDEX IF NOT EXISTS idx_processed_status
       ON processed_emails(status);
   `);
+
+  const cols = db
+    .prepare<[], { name: string }>("PRAGMA table_info(processed_emails)")
+    .all()
+    .map((c) => c.name);
+
+  const add = (name: string, ddl: string) => {
+    if (!cols.includes(name)) {
+      db.exec(`ALTER TABLE processed_emails ADD COLUMN ${name} ${ddl}`);
+    }
+  };
+
+  add("priority", "TEXT");
+  add("category", "TEXT");
+  add("needs_reply", "INTEGER");
+  add("summary", "TEXT");
+  add("llm_provider", "TEXT");
 }

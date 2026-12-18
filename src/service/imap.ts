@@ -5,11 +5,10 @@ import { isEmailProcessed } from "@db/email_repo";
 import { FetchedEmailSchema } from "@schema/email";
 import { logger } from "@lib/logger";
 import { InferZodType } from "@lib/infer_zod_schema";
+import MailComposer from "nodemailer/lib/mail-composer";
 
-export async function fetchNewUnreadEmails(): Promise<
-  InferZodType<typeof FetchedEmailSchema>[]
-> {
-  const client = new ImapFlow({
+function createImapClient(): ImapFlow {
+  return new ImapFlow({
     host: env.IMAP_HOST,
     port: env.IMAP_PORT,
     secure: true,
@@ -19,6 +18,12 @@ export async function fetchNewUnreadEmails(): Promise<
     },
     logger: false,
   });
+}
+
+export async function fetchNewUnreadEmails(): Promise<
+  InferZodType<typeof FetchedEmailSchema>[]
+> {
+  const client = createImapClient();
 
   const results: InferZodType<typeof FetchedEmailSchema>[] = [];
 
@@ -122,4 +127,52 @@ export async function fetchNewUnreadEmails(): Promise<
   }
 
   return results;
+}
+
+export async function saveEmailToImapDrafts(input: {
+  to: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string | null;
+  threadId?: string | null;
+}): Promise<string> {
+  const client = createImapClient();
+  await client.connect();
+
+  try {
+    const mailboxes = await client.list();
+    const draftsBox =
+      mailboxes.find((b) => b.specialUse === "\\Drafts")?.path ??
+      mailboxes.find((b) => /drafts$/i.test(b.path))?.path ??
+      "[Gmail]/Drafts";
+
+    const replySubject = /^re:/i.test(input.subject)
+      ? input.subject
+      : `Re: ${input.subject}`;
+
+    const validMsgId = (id?: string | null) =>
+      id && id.startsWith("<") && id.endsWith(">") ? id : undefined;
+
+    const inReplyTo = validMsgId(input.inReplyTo);
+    const rootRef = validMsgId(input.threadId);
+    const references = Array.from(
+      new Set([rootRef, inReplyTo].filter((v): v is string => Boolean(v))),
+    );
+
+    const mail = new MailComposer({
+      from: env.IMAP_USER,
+      to: input.to,
+      subject: replySubject,
+      text: input.body,
+      inReplyTo,
+      references: references.length > 0 ? references : undefined,
+    });
+
+    const rawBuffer = await mail.compile().build();
+    await client.append(draftsBox, rawBuffer, ["\\Draft", "\\Seen"]);
+
+    return draftsBox;
+  } finally {
+    await client.logout().catch(() => {});
+  }
 }

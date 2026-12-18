@@ -2,6 +2,7 @@ import { getDB } from "@db/client";
 
 export function runMigrations(): void {
   const db = getDB();
+  db.pragma("journal_mode = WAL");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS processed_emails (
@@ -39,4 +40,14 @@ export function runMigrations(): void {
   add("needs_reply", "INTEGER");
   add("summary", "TEXT");
   add("llm_provider", "TEXT");
+
+  add("short_id", "TEXT");
+  add("clean_body", "TEXT");
+  add("draft_text", "TEXT");
+  add("draft_provider", "TEXT");
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_processed_short_id
+      ON processed_emails(short_id);
+  `);
 }

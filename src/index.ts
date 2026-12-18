@@ -5,6 +5,7 @@ import { fetchNewUnreadEmails } from "@service/imap";
 import { logger } from "@lib/logger";
 import { clean_email } from "@lib/email_cleaner";
 import { evaluate_bypass_rules } from "@lib/bypass_rules";
+import { evaluate_email_security } from "@lib/security_guard";
 
 async function main(): Promise<void> {
   logger.info("Starting Jarvis Email Agent...");
@@ -47,16 +48,18 @@ async function main(): Promise<void> {
       status: "fetched",
     });
     const cleaned_email = clean_email(raw_email);
-    const bypass_decision = evaluate_bypass_rules(cleaned_email);
+    const security_check = evaluate_email_security(cleaned_email);
 
-    console.log(
-      `Bypass Rule: ${bypass_decision.rule_type}` +
-        (bypass_decision.matched_value
-          ? ` ("${bypass_decision.matched_value}")`
-          : "") +
-        ` | Priority: ${bypass_decision.forced_priority ?? "ai_decide"}` +
-        ` | Skip AI Triage: ${bypass_decision.skip_ai_triage}`,
-    );
+    if (security_check.is_suspicious) {
+      console.log(
+        `[⚠️ SUSPICIOUS | Risk: ${security_check.risk_level.toUpperCase()}]`,
+      );
+      for (const reason of security_check.risk_reasons) {
+        console.log(`  - ${reason}`);
+      }
+    } else {
+      console.log("Security:    Clean (low risk)");
+    }
   }
 
   console.log("--------------------------------------------------");
